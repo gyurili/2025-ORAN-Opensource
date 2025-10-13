@@ -15,23 +15,24 @@
 #   limitations under the License.
 #
 # ==================================================================================
-
 from flask import Blueprint, request, jsonify
-from trainingmgr.service.agent_service import process_user_request, get_model_info
+from trainingmgr.service.agent_service import AgentClient
 
-LOGGER = TrainingMgrConfig().logger
 agent_controller = Blueprint("agent_controller", __name__)
+
+# Singleton instance of AgentClient
+_agent_client = AgentClient()
+
+# Initialize the agent once when the module is loaded
+_agent_client.initialize_agent()
 
 @agent_controller.route("/modelInfo", methods=["GET"])
 def model_info():
-    try:
-        return jsonify(get_model_info()), 200
-    except Exception as err:
-        return jsonify({
-            "title": "Internal Server Error",
-            "status": 500,
-            "detail": f"failed to fetch model info: {str(err)}"
-        }), 500
+    return jsonify({
+        "llm": {
+            "model": "",
+        }
+    }), 200
 
 @agent_controller.route("/generate-content", methods=["POST"])
 def generate_content():
@@ -44,17 +45,14 @@ def generate_content():
             "status": 400,
             "detail": "The 'text' field is required and must be a non-empty string."
         }), 400
-    
-    LOGGER.debug(f"Processing user request: {text}")
-    
-    try:
-        result = process_user_request(text)
         
+    try:
+        result = _agent_client.process_user_request(text)
         if result['success']:
             return jsonify({
                 "action": "completed",
                 "request": {"text": text},
-                "response": {"result": result.get("result")},
+                "response": {"result": result['result']},
                 "status": "ok",
                 "error_message": None
             }), 200
@@ -62,9 +60,9 @@ def generate_content():
             return jsonify({
                 "action": "failed",
                 "request": {"text": text},
-                "response": {"error": result.get("error")},
+                "response": {"error": result['error']},
                 "status": "error",
-                "error_message": result.get("error")
+                "error_message": result['error']
             }), 500
         
     except Exception as err:
